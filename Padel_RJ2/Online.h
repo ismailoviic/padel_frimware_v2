@@ -17,7 +17,10 @@
 const char *channel="https://raw.githubusercontent.com/ismailoviic/padel_frimware_v2/ota/";
 const char *defaultHost="";
 Preferences prefs;
-String writer, viewer, apPassword, host;
+// Shared setup-network password for bench testing only. Keep the viewing key per device.
+constexpr char AP_PASSWORD[] = "12345678";
+static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "Invalid Wi-Fi passphrase length");
+String writer, viewer, host;
 char boardId[7];
 bool wired=false;
 const char *otaState="unavailable";
@@ -59,10 +62,9 @@ void identity() {
   snprintf(boardId,sizeof boardId,"%06X",(unsigned)(ESP.getEfuseMac()>>24)&0xffffff);
   writer=secret("write");
   viewer=hashText(writer).substring(0,32);
-  apPassword=secret("ap").substring(0,12);
   host=prefs.getString("host",defaultHost);
   Serial.printf("\nRJ2 %s | Build %d\nViewing key: %s\nSetup password: %s\n",
-                boardId,RJ2_BUILD,viewer.c_str(),apPassword.c_str());
+                boardId,RJ2_BUILD,viewer.c_str(),AP_PASSWORD);
 }
 void restartBoard() { Serial.flush(); delay(600); ESP.restart(); }
 
@@ -70,7 +72,7 @@ void portal() {
   WiFi.disconnect();
   WiFi.mode(WIFI_AP);
   String ap=String("Padel-RJ2-")+boardId;
-  if(!WiFi.softAP(ap.c_str(),apPassword.c_str())) restartBoard();
+  if(!WiFi.softAP(ap.c_str(),AP_PASSWORD)) restartBoard();
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
   IPAddress ip=WiFi.softAPIP();
   Serial.printf("Join %s | http://%s\n",ap.c_str(),ip.toString().c_str());
