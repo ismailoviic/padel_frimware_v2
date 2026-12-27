@@ -23,7 +23,7 @@ Replace COM5 with the actual port. Full images overwrite the bootloader, NVS, pa
 
 J3 outputs GPIO17, 12, 5 and 2 chase every 600 ms so successive three-second snapshots rotate through all four. J5 GPIO33 toggles both white LEDs via an active-high driver every two seconds. J4 is 3.3 V with W2 fitted. LDRs use ADC1 GPIO36, 35, 32. RC522 uses CS15, SCK14, MOSI4, MISO39 and R5 reset pull-up. A sensor task polls every 50 ms and holds the most recent UID for three seconds. LED indicators are commanded states. Brief scans or intermediate badges may be missed.
 
-By default build 2 publishes every three seconds to the EMQX public test broker over TLS, with an additional AES-GCM encrypted payload and a random board-specific key. No retained messages. Anyone with the viewing key could also simulate frames. Use for bench testing only. Broker and network operators can see metadata. See the dashboard README for the format and optional self-hosted HTTPS mode. Never enter the private Site URL into the device.
+By default build 2 publishes every three seconds to the EMQX public test broker over TLS, with an additional AES-GCM encrypted payload and a random board-specific key. No retained messages. Anyone with the viewing key could also simulate frames. Use for bench testing only. Broker and network operators can see metadata. See the dashboard README for the format and optional self-hosted HTTPS mode. Never enter the Site URL into the device.
 
 ## Releasing updates
 
@@ -32,5 +32,5 @@ Edit Padel_RJ2/, increase RJ2_BUILD in Version.h and push to main. The Actions w
 ## Troubleshooting
 
 - Ethernet uses LAN8720 address 1, power 16, MDC23, MDIO18 and clock input 0. A TCP reachability probe precedes NTP and certificate-verified HTTPS. Allow outbound DNS, NTP and HTTPS to raw.githubusercontent.com. Check network time before troubleshooting TLS.
-- Allow broker.emqx.io TCP 8883 from the board and WSS 8084 from the browser. Check the computer clock if readings stay blank. The private dashboard needs the owner's login.
+- Allow broker.emqx.io TCP 8883 from the board and WSS 8084 from the browser. Check the computer clock if readings stay blank. The dashboard page is public. The viewing key is required to decrypt readings.
 - OFFLINE means check J7, the 3.3 V supply and R5. No badge means a responding reader with no recent UID.
