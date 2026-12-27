@@ -7,7 +7,7 @@
 #include <DNSServer.h>
 #include <Preferences.h>
 #include <Update.h>
-#include <mbedtls/sha256.h>
+#include "RJ2Crypto.h"
 #include <esp_netif.h>
 #include <lwip/tcpip.h>
 #include <lwip/netif.h>
@@ -44,7 +44,12 @@ String secret(const char *name) {
 }
 String hashText(const String &s) {
   uint8_t digest[32];
-  mbedtls_sha256_ret((const uint8_t*)s.c_str(),s.length(),digest,0);
+  if(!rj2::hash(s,digest)) {
+    Serial.println("SHA-256 initialization failed");
+    delay(3000);
+    ESP.restart();
+    return "";
+  }
   return toHex(digest,sizeof digest);
 }
 void identity() {
@@ -109,6 +114,7 @@ void portal() {
   restartBoard();
 }
 
+#if ESP_ARDUINO_VERSION_MAJOR < 3
 // Pin the default route to STA when an Ethernet LAN supplies DHCP without Internet.
 void preferStation(void*) {
   esp_netif_t *iface=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
@@ -117,6 +123,15 @@ void preferStation(void*) {
     if(net) netif_set_default(net);
   }
 }
+#endif
+bool startEthernet() {
+  // WT32-ETH01 uses a LAN8720 at address 1. GPIO16 enables the PHY clock.
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  return ETH.begin(ETH_PHY_LAN8720,1,23,18,16,ETH_CLOCK_GPIO0_IN);
+#else
+  return ETH.begin(1,16,23,18,ETH_PHY_LAN8720,ETH_CLOCK_GPIO0_IN);
+#endif
+}
 bool reachable() {
   WiFiClient socket;
   return socket.connect("raw.githubusercontent.com",443,3500) ||
@@ -124,7 +139,7 @@ bool reachable() {
 }
 void network() {
   Serial.println("Checking Ethernet (send S for setup)...");
-  if(ETH.begin(1,16,23,18,ETH_PHY_LAN8720,ETH_CLOCK_GPIO0_IN)) {
+  if(startEthernet()) {
     const uint32_t start=millis();
     while(millis()-start<9500) {
       if(Serial.available() && toupper(Serial.read())=='S') portal();
@@ -143,7 +158,11 @@ void network() {
     uint32_t start=millis();
     while(WiFi.status()!=WL_CONNECTED && millis()-start<16000)delay(100);
     if(WiFi.status()!=WL_CONNECTED)portal();
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    WiFi.STA.setDefault();
+#else
     tcpip_callback(preferStation,nullptr);
+#endif
     delay(150);
     if(!reachable())portal();
   }
@@ -163,11 +182,9 @@ bool beginTLS(HTTPClient &http,WiFiClientSecure &tls,const String &url) {
 }
 
 class ImageSink: public Stream {
-  mbedtls_sha256_context ctx;
+  rj2::Sha256 hash;
 public:
   size_t count=0;
-  ImageSink(){mbedtls_sha256_init(&ctx);mbedtls_sha256_starts_ret(&ctx,0);}
-  ~ImageSink(){mbedtls_sha256_free(&ctx);}
   int available() override{return 0;}
   int read() override{return -1;}
   int peek() override{return -1;}
@@ -175,12 +192,12 @@ public:
   size_t write(uint8_t b) override{return write(&b,1);}
   size_t write(const uint8_t *p,size_t n) override{
     if(!n || (!count && *p!=0xe9) || Update.write(const_cast<uint8_t*>(p),n)!=n)return 0;
-    if(mbedtls_sha256_update_ret(&ctx,p,n)!=0)return 0;
+    if(!hash.add(p,n))return 0;
     count+=n;return n;
   }
   String digest(){
     uint8_t result[32];
-    if(mbedtls_sha256_finish_ret(&ctx,result)!=0)return "";
+    if(!hash.finish(result))return "";
     return toHex(result,sizeof result);
   }
 };

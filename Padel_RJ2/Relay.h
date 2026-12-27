@@ -1,6 +1,6 @@
 #pragma once
 #include <PubSubClient.h>
-#include <mbedtls/gcm.h>
+#include "RJ2Crypto.h"
 
 // Bench relay. The public broker sees a hashed topic, timestamps of traffic
 // and encrypted frames. Never send the network password, keys or raw scans.
@@ -28,14 +28,7 @@ bool relay(const char *json){
   if(plaintext.length()>340)return false;
   uint8_t key[32],packet[12+340+16];
   String material="frame/"+viewer;
-  if(mbedtls_sha256_ret((const uint8_t*)material.c_str(),material.length(),key,0))return false;
-  esp_fill_random(packet,12);
-  mbedtls_gcm_context ctx;
-  mbedtls_gcm_init(&ctx);
-  int status=mbedtls_gcm_setkey(&ctx,MBEDTLS_CIPHER_ID_AES,key,256);
-  if(!status)status=mbedtls_gcm_crypt_and_tag(&ctx,MBEDTLS_GCM_ENCRYPT,
-    plaintext.length(),packet,12,(const uint8_t*)topic.c_str(),topic.length(),
-    (const uint8_t*)plaintext.c_str(),packet+12,16,packet+12+plaintext.length());
-  mbedtls_gcm_free(&ctx);
-  return !status && broker.publish(topic.c_str(),packet,28+plaintext.length(),false);
+  if(!rj2::hash(material,key))return false;
+  if(!rj2::seal(key,topic,plaintext,packet,sizeof packet))return false;
+  return broker.publish(topic.c_str(),packet,28+plaintext.length(),false);
 }

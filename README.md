@@ -2,13 +2,20 @@
 
 WT32-ETH01 V1.4, classic ESP32, 4 MB. [Live monitor](https://padel-rj2-monitor-ess.ismail-ess-2096.chatgpt.site) · [Dashboard repository](https://github.com/ismailoviic/padel_dashboard_v2) · [OTA manifest](https://raw.githubusercontent.com/ismailoviic/padel_frimware_v2/ota/manifest.txt)
 
-## First cable flash and OTA test
+## Arduino IDE on WT32-ETH01
 
-1. Download [RJ2-OTA-Test.zip](https://raw.githubusercontent.com/ismailoviic/padel_frimware_v2/main/first-flash/RJ2-OTA-Test.zip). Extract the entire folder and open Padel_RJ2.ino. This intentionally starts at build 1. It has no MQTT support until updated.
-2. Install esp32 by Espressif Systems **2.0.17** and MFRC522 **1.4.12**. For the latest source also install PubSubClient **2.8**. Select ESP32 Dev Module, 4 MB flash, **Minimal SPIFFS (1.9 MB APP with OTA)**, 115200 upload speed. An old no-OTA partition table will prevent updates.
+The source supports the Arduino-ESP32 board packages 4.0.0, 3.3.13 and 2.0.17. Choose the package you already use. This compatibility patch keeps firmware build 2, the existing NVS keys, the sensor wiring and the dashboard protocol. It does not force an OTA update on deployed boards.
+
+- **Test the sensors and dashboard immediately** with [RJ2-Arduino.zip](https://raw.githubusercontent.com/ismailoviic/padel_frimware_v2/main/first-flash/RJ2-Arduino.zip). This is build 2 with the relay included.
+- **Test an automatic update** with [RJ2-OTA-Test.zip](https://raw.githubusercontent.com/ismailoviic/padel_frimware_v2/main/first-flash/RJ2-OTA-Test.zip). This starts at build 1. It downloads the newer application from GitHub before it can stream to the dashboard.
+
+### First cable flash
+
+1. Extract the entire selected ZIP into a fresh directory and open Padel_RJ2/Padel_RJ2.ino. Keep the header files with it, including RJ2Crypto.h.
+2. Install **MFRC522 1.4.12** and **PubSubClient 2.8** in Library Manager. Select **WT32-ETH01 Ethernet Module**, **Minimal SPIFFS (1.9 MB APP with OTA)** and 115200 upload speed. Leave full flash erase disabled to preserve stored settings. The OTA demo requires two application slots.
 3. Use your working UART programmer with 3.3 V logic. BOOT on, pulse EN, upload. BOOT off, open Serial Monitor at 115200 and pulse EN again. Do not bridge C1.
 4. Record the setup password and viewing key printed at boot. The device checks Ethernet first, then stored 2.4 GHz Wi-Fi. If neither reaches the Internet, join Padel-RJ2-XXXXXX with the device's setup password. Stay connected despite the no-Internet warning. Visit http://192.168.4.1/ and save your Wi-Fi details. **Leave the dashboard host blank**, including on build 1. The board restarts.
-5. Look for GitHub OTA HTTP 200, Running 1, GitHub 2 (or newer), Image verified, then another restart. Keep power stable. When versions match, expect Encrypted sample sent. Open the monitor and enter the viewing key. Use test badges.
+5. Look for GitHub OTA HTTP 200. Only the OTA demo should show Running 1, GitHub 2 (or newer), Image verified and an extra restart when build 2 is current. Keep power stable. When versions match, expect Encrypted sample sent. Open the monitor and enter the viewing key. Use test badges.
 6. Send S at 115200 baud for setup. The access point closes after five minutes and the board retries. A blank network name keeps stored credentials. Type off in the host field on build 2 for serial-only reporting. Credentials are stored in local NVS. Treat physical access, setup passwords, serial logs and viewing keys as private.
 
 ### Prebuilt alternative
@@ -27,7 +34,7 @@ By default build 2 publishes every three seconds to the EMQX public test broker 
 
 ## Releasing updates
 
-Edit Padel_RJ2/, increase RJ2_BUILD in Version.h and push to main. The Actions workflow compiles using the OTA partition scheme and publishes increasing builds only to the ota branch. Check the Actions result and manifest. The first-flash files are fixed test snapshots. The board checks on startup, every 15 minutes when current and every two minutes after an unavailable or failed check. HTTPS validates the server certificate. The firmware checks model, size, increasing version, image format and SHA-256 before selecting the new partition. The GitHub account and Actions workflow are trusted. These are not independently signed images. There is no automatic recovery from a bad build that boots but crashes. Keep a serial programmer available.
+Edit Padel_RJ2/, increase RJ2_BUILD in Version.h and push to main. The Actions workflow compiles using the OTA partition scheme and publishes increasing builds only to the ota branch. Check the Actions result and manifest. The release workflow stays pinned to core 2.0.17 for existing devices. A separate workflow compiles the main sketch and OTA demo on 3.3.13 and 4.0.0. The ZIP files are snapshots, so refresh them with the matching checksums for each source release. The board checks on startup, every 15 minutes when current and every two minutes after an unavailable or failed check. HTTPS validates the server certificate. The firmware checks model, size, increasing version, image format and SHA-256 before selecting the new partition. The GitHub account and Actions workflow are trusted. These are not independently signed images. There is no automatic recovery from a bad build that boots but crashes. Keep a serial programmer available.
 
 ## Troubleshooting
 
