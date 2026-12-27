@@ -83,8 +83,8 @@ void portal() {
     page.sendHeader("X-Frame-Options","DENY");
     String html=F("<meta name=viewport content='width=device-width,initial-scale=1'><style>body{font:16px system-ui;background:#101e21;color:white;max-width:420px;margin:32px auto;padding:16px}input,button{display:block;padding:12px;margin:6px 0 15px;width:100%;box-sizing:border-box;font:inherit;border-radius:9px;border:none}button{background:#c6fc68}code{overflow-wrap:anywhere;color:#c6fc68}</style><h2>Padel RJ2 setup</h2>Copy your viewing key before saving<p><code>");
     html+=viewer+"</code></p><form method=post action='/save'><input type=hidden name=nonce value='"+nonce+"'>";
-    html+=F("2.4 GHz Wi-Fi name<input name=ssid maxlength=32 placeholder='Leave blank to keep current settings'>Wi-Fi password<input type=password name=pass maxlength=63>Dashboard host<input name=host placeholder='your-project.vercel.app' value='");
-    html+=host+"'><button>Save and restart</button></form>Use a dashboard you control. Leave the host blank to use Serial only.";
+    html+=F("2.4 GHz Wi-Fi name<input name=ssid maxlength=32 placeholder='Leave blank to keep current settings'>Wi-Fi password<input type=password name=pass maxlength=63>Optional HTTPS dashboard host<input name=host placeholder='your-project.vercel.app' value='");
+    html+=host+"'><button>Save and restart</button></form>Use a dashboard you control. Blank uses the encrypted EMQX test relay. Type off for Serial only.";
     page.send(200,"text/html",html);
   });
   page.on("/save",HTTP_POST,[&](){
@@ -93,7 +93,7 @@ void portal() {
     domain.trim(); domain.toLowerCase();
     if(domain.startsWith("https://")) domain.remove(0,8);
     if(domain.endsWith("/"))domain.remove(domain.length()-1);
-    bool ok=domain.length()<=120 && (!domain.length()||domain.indexOf('.')>0);
+    bool ok=domain.length()<=120 && (!domain.length()||domain=="off"||domain.indexOf('.')>0);
     for(size_t i=0;i<domain.length();i++)ok &= isalnum(domain[i])||domain[i]=='.'||domain[i]=='-';
     if(!ok||ssid.length()>32||password.length()>63||(password.length()&&password.length()<8)) {
       page.send(400,"text/plain","Check SSID, password and dashboard hostname.");return;

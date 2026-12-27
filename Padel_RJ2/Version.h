@@ -1,2 +1,2 @@
 #pragma once
-#define RJ2_BUILD 1
+#define RJ2_BUILD 2

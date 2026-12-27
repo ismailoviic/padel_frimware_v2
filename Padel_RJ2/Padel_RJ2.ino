@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "Online.h"
+#include "Relay.h"
 #include <SPI.h>
 #include <MFRC522.h>
 #include <freertos/FreeRTOS.h>
@@ -107,15 +108,16 @@ void setup() {
   }
   snapshots=xQueueCreate(1,sizeof(Sample));
   if(!snapshots || xTaskCreatePinnedToCore(sampleTask,"sensors",4096,nullptr,2,nullptr,1)!=pdPASS)restartBoard();
-  if(!host.length())Serial.println("Dashboard host missing. Send S for setup.");
+  if(!host.length())Serial.println("Encrypted test relay enabled. Send S for setup.");
 }
 void loop() {
   static uint32_t lastCheck=millis(),lastPost=millis()-3000;
   static int misses=0;
   if(Serial.available() && toupper(Serial.read())=='S')portal();
   if(millis()-lastCheck>=(!strcmp(otaState,"current")?900000UL:120000UL)){
-    checkOTA();lastCheck=millis();
+    closeRelay();checkOTA();lastCheck=millis();
   }
+  if(!host.length() && broker.connected()) broker.loop();
   if(millis()-lastPost<3000){delay(10);return;}
   lastPost=millis();
   if(wired? !ETH.linkUp():WiFi.status()!=WL_CONNECTED)restartBoard();
@@ -125,7 +127,16 @@ void loop() {
   snprintf(body,sizeof body,R"({"id":"%s","fw":%d,"ms":%lu,"ldr":[%d,%d,%d],"blue":%d,"white":%d,"uid":"%s","net":"%s","ota":"%s"})",
     boardId,RJ2_BUILD,(unsigned long)s.ms,s.ldr[0],s.ldr[1],s.ldr[2],s.blue,s.white,s.uid,wired?"ETH":"WiFi",otaState);
   Serial.println(body);
-  if(!host.length()||time(nullptr)<1735689600)return;
+  if(time(nullptr)<1735689600 || host=="off")return;
+  if(!host.length()){
+    if(relay(body)){
+      misses=0;Serial.println("Encrypted sample sent");
+    }else if(++misses>=4){
+      if(!reachable())restartBoard();
+      misses=0;
+    }
+    return;
+  }
   WiFiClientSecure tls;
   HTTPClient http;
   if(!beginTLS(http,tls,"https://"+host+"/api/sample"))return;
