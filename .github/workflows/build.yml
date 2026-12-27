@@ -1,0 +1,45 @@
+name: Build and publish RJ2
+on:
+  push:
+    branches: [main]
+    paths: ['Padel_RJ2/**', 'release.py']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rj2-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install pinned toolchain
+        run: |
+          python3 -m pip install pyserial
+          url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$url"
+          arduino-cli core install esp32:esp32@2.0.17 --additional-urls "$url"
+          arduino-cli lib install MFRC522@1.4.12
+      - name: Compile with two application slots
+        run: arduino-cli compile -j 2 -b esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir build Padel_RJ2
+      - name: Publish only increasing build numbers
+        run: |
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          if git ls-remote --exit-code --heads origin ota; then
+            git fetch origin ota
+            git worktree add --detach channel FETCH_HEAD
+          else
+            git worktree add --detach channel HEAD
+            git -C channel checkout --orphan ota
+            git -C channel rm -rf .
+          fi
+          python3 release.py
+          git -C channel add -f .
+          if ! git -C channel diff --cached --quiet; then
+            git -C channel commit -m "Publish RJ2 from $GITHUB_SHA"
+            git -C channel push origin HEAD:refs/heads/ota
+          fi
