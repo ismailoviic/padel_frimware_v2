@@ -16,8 +16,9 @@ constexpr uint8_t WHITE = 33;              // J5 pin 1, both LEDs
 constexpr bool WHITE_ACTIVE_HIGH = true;   // false for an inverting driver
 constexpr uint8_t RC_CS = 15, RC_SCK = 14, RC_MOSI = 4, RC_MISO = 39;
 constexpr uint32_t SAMPLE_MS = 50;
-constexpr uint32_t BLUE_MS = 600;
-constexpr uint32_t WHITE_MS = 2000;       
+constexpr uint32_t REPORT_MS = 3000;
+constexpr uint32_t BLUE_FLASH_MS = 200;
+constexpr size_t BLUE_COUNT = sizeof(BLUE)/sizeof(BLUE[0]);
 constexpr size_t RESULT_SIZE = 21;         // up to 10 UID bytes in hex + NUL
 
 MFRC522 reader(RC_CS, MFRC522::UNUSED_PIN);
@@ -56,25 +57,37 @@ struct Sample {
   char uid[RESULT_SIZE];
 };
 QueueHandle_t snapshots;
+TaskHandle_t sensors = nullptr;
 bool hasReader=false;
 
 void sampleTask(void*) {
   TickType_t tick=xTaskGetTickCount();
-  int previous=-1;
+  size_t nextBlue=0;
+  bool flashing=false, whiteOn=true;
+  uint32_t flashStart=0;
+  digitalWrite(WHITE,whiteOn==WHITE_ACTIVE_HIGH?HIGH:LOW);
   uint32_t lastHit=0;
   char recent[RESULT_SIZE]={};
   for(;;) {
     Sample s={};
     s.ms=millis();
-    int i=(s.ms/BLUE_MS)%4;
-    s.blue=i+1;
-    if(i!=previous){
-      if(previous>=0)digitalWrite(BLUE[previous],LOW);
-      digitalWrite(BLUE[i],HIGH);
-      previous=i;
+    // Only a successful publish or HTTP 204 notifies this task.
+    if(flashing && s.ms-flashStart>=BLUE_FLASH_MS){
+      digitalWrite(BLUE[nextBlue],LOW);
+      flashing=false;
+      if(++nextBlue==BLUE_COUNT){
+        nextBlue=0;
+        whiteOn=!whiteOn;
+        digitalWrite(WHITE,whiteOn==WHITE_ACTIVE_HIGH?HIGH:LOW);
+      }
     }
-    s.white=(s.ms/WHITE_MS)%2==0;
-    digitalWrite(WHITE,s.white==WHITE_ACTIVE_HIGH?HIGH:LOW);
+    if(!flashing && ulTaskNotifyTake(pdFALSE,0)){
+      digitalWrite(BLUE[nextBlue],HIGH);
+      flashStart=s.ms;
+      flashing=true;
+    }
+    s.blue=nextBlue+1;  // pulse associated with this report, numbered 1..4
+    s.white=whiteOn;    // illumination during the LDR reading
     for(int j=0;j<3;j++)s.ldr[j]=analogRead(LDR[j]);
     if(hasReader)readBadge(s.uid); else strcpy(s.uid,"OFFLINE");
     if(strlen(s.uid)>=8 && strcmp(s.uid,"OFFLINE")!=0){
@@ -107,18 +120,23 @@ void setup() {
     reader.PCD_WriteRegister(MFRC522::TReloadRegL,120);
   }
   snapshots=xQueueCreate(1,sizeof(Sample));
-  if(!snapshots || xTaskCreatePinnedToCore(sampleTask,"sensors",4096,nullptr,2,nullptr,1)!=pdPASS)restartBoard();
+  if(!snapshots || xTaskCreatePinnedToCore(sampleTask,"sensors",4096,nullptr,2,&sensors,1)!=pdPASS)restartBoard();
   if(!host.length())Serial.println("Encrypted test relay enabled. Send S for setup.");
 }
+void sent(uint32_t &lastPost) {
+  xTaskNotifyGive(sensors);
+  // Leave time for a new snapshot after the pulse even on a slow connection.
+  if(millis()-lastPost >= REPORT_MS-BLUE_FLASH_MS-2*SAMPLE_MS) lastPost=millis();
+}
 void loop() {
-  static uint32_t lastCheck=millis(),lastPost=millis()-3000;
+  static uint32_t lastCheck=millis(),lastPost=millis()-REPORT_MS;
   static int misses=0;
   if(Serial.available() && toupper(Serial.read())=='S')portal();
   if(millis()-lastCheck>=(!strcmp(otaState,"current")?900000UL:120000UL)){
     closeRelay();checkOTA();lastCheck=millis();
   }
   if(!host.length() && broker.connected()) broker.loop();
-  if(millis()-lastPost<3000){delay(10);return;}
+  if(millis()-lastPost<REPORT_MS){delay(10);return;}
   lastPost=millis();
   if(wired? !ETH.linkUp():WiFi.status()!=WL_CONNECTED)restartBoard();
   Sample s;
@@ -130,6 +148,7 @@ void loop() {
   if(time(nullptr)<1735689600 || host=="off")return;
   if(!host.length()){
     if(relay(body)){
+      sent(lastPost);
       misses=0;Serial.println("Encrypted sample sent");
     }else if(++misses>=4){
       if(!reachable())restartBoard();
@@ -145,7 +164,7 @@ void loop() {
   int code=http.POST(String(body));
   http.end();
   Serial.printf("Dashboard HTTP %d\n",code);
-  if(code==204)misses=0;
+  if(code==204){sent(lastPost);misses=0;}
   else if(++misses>=4){
     if(!reachable())restartBoard();
     misses=0;
