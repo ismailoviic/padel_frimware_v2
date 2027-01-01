@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include "Online.h"
 #include "Relay.h"
+#include "FastMode.h"
 #include <SPI.h>
 #include <MFRC522.h>
 #include <freertos/FreeRTOS.h>
@@ -77,7 +78,7 @@ void sampleTask(void*) {
       flashing=false;
       if(++nextBlue==BLUE_COUNT){
         nextBlue=0;
-        whiteOn=!whiteOn;
+        if(!fastmode::on)whiteOn=!whiteOn;  // blinking would look like a hand
         digitalWrite(WHITE,whiteOn==WHITE_ACTIVE_HIGH?HIGH:LOW);
       }
     }
@@ -119,12 +120,15 @@ void setup() {
     reader.PCD_WriteRegister(MFRC522::TReloadRegH,0);
     reader.PCD_WriteRegister(MFRC522::TReloadRegL,120);
   }
+  fastmode::begin(RJ2_BUILD,!host.length());
   snapshots=xQueueCreate(1,sizeof(Sample));
   if(!snapshots || xTaskCreatePinnedToCore(sampleTask,"sensors",4096,nullptr,2,&sensors,1)!=pdPASS)restartBoard();
   if(!host.length())Serial.println("Encrypted test relay enabled. Send S for setup.");
 }
 void sent(uint32_t &lastPost) {
   xTaskNotifyGive(sensors);
+  fastmode::sent();
+  if(fastmode::on)return;
   // Leave time for a new snapshot after the pulse even on a slow connection.
   if(millis()-lastPost >= REPORT_MS-BLUE_FLASH_MS-2*SAMPLE_MS) lastPost=millis();
 }
@@ -136,7 +140,8 @@ void loop() {
     closeRelay();checkOTA();lastCheck=millis();
   }
   if(!host.length() && broker.connected()) broker.loop();
-  if(millis()-lastPost<REPORT_MS){delay(10);return;}
+  fastmode::check();
+  if(millis()-lastPost<(fastmode::on?fastmode::REPORT_MS:REPORT_MS)){delay(10);return;}
   lastPost=millis();
   if(wired? !ETH.linkUp():WiFi.status()!=WL_CONNECTED)restartBoard();
   Sample s;
